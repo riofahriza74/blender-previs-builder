@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Previs Builder (Gemini JSON to 3D)",
     "author": "Previs Builder",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 0, 0),
     "location": "View3D > Sidebar (N) > Previs Builder",
     "description": "Turn Gemini/LLM scene JSON into animated 3D previs scenes (environments, rigged characters, props, camera & V2V render modes).",
@@ -2031,8 +2031,13 @@ def build_camera(cam_cfg: dict, char_registry: dict, prop_registry: dict, fps: i
 # RENDER MODE & VIDEO EXPORT HELPERS (SHADED / CLAY / DEPTH FOR AI V2V)
 # =============================================================================
 
-def apply_aspect_ratio(scene, aspect: str, resolution_preset="720P"):
-    base = 1080 if resolution_preset == "1080P" else 720
+def apply_aspect_ratio(scene, aspect: str, resolution_preset="540P"):
+    if resolution_preset == "1080P":
+        base = 1080
+    elif resolution_preset == "720P":
+        base = 720
+    else:  # 540P — ultra fast & crisp for AI V2V
+        base = 540
     if aspect == "9:16":
         w, h = base, int(round(base * 16 / 9))
     elif aspect == "1:1":
@@ -2047,32 +2052,70 @@ def apply_aspect_ratio(scene, aspect: str, resolution_preset="720P"):
     scene.render.resolution_percentage = 100
 
 
-def apply_render_mode(context, mode: str, depth_near=1.0, depth_far=25.0):
+def _configure_eevee_fast(scene, samples=8, disable_shadows=False):
+    scene.render.engine = get_best_eevee_engine(scene)
+    eevee = getattr(scene, "eevee", None)
+    if eevee is None:
+        return
+    for attr, val in (
+        ("taa_render_samples", samples),
+        ("taa_samples", max(1, min(samples, 8))),
+        ("use_raytracing", False),
+        ("use_shadows", not disable_shadows),
+    ):
+        if hasattr(eevee, attr):
+            try:
+                setattr(eevee, attr, val)
+            except Exception:
+                pass
+
+
+def apply_render_mode(context, mode: str, depth_near=1.0, depth_far=25.0, render_speed="WORKBENCH"):
     scene = context.scene
     view_layer = context.view_layer
-    scene.render.engine = get_best_eevee_engine(scene)
+    avail_engines = [item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items]
+    use_workbench = (render_speed == "WORKBENCH") and ("BLENDER_WORKBENCH" in avail_engines) and (mode != "DEPTH")
 
-    if mode == "CLAY":
-        view_layer.material_override = get_clay_material()
-        try:
-            scene.view_settings.view_transform = "AgX"
-        except Exception:
-            pass
-    elif mode == "DEPTH":
+    if mode == "DEPTH":
+        # Depth map is unlit flat emission: 1 sample + no shadows/raytracing is mathematically exact & 64x faster
+        _configure_eevee_fast(scene, samples=1, disable_shadows=True)
         view_layer.material_override = get_depth_material(depth_near, depth_far)
-        # Standard view transform keeps true 0..1 black-to-white depth contrast (AgX compresses white to grey)
         try:
             scene.view_settings.view_transform = "Standard"
         except Exception:
             pass
-        # Black background for depth map (far = black)
         if scene.world and scene.world.node_tree:
             for node in scene.world.node_tree.nodes:
                 if node.type == "BACKGROUND":
                     node.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
                     node.inputs["Strength"].default_value = 1.0
-    else:  # SHADED
+    elif use_workbench:
+        scene.render.engine = "BLENDER_WORKBENCH"
         view_layer.material_override = None
+        sh = scene.display.shading
+        try:
+            sh.light = "STUDIO"
+            sh.show_shadows = True
+            sh.shadow_intensity = 0.45
+            sh.show_cavity = True
+            scene.display.render_aa = "FXAA"
+            if mode == "CLAY":
+                sh.color_type = "SINGLE"
+                sh.single_color = (0.74, 0.74, 0.74)
+            else:  # SHADED
+                sh.color_type = "MATERIAL"
+        except Exception:
+            pass
+        try:
+            scene.view_settings.view_transform = "Standard"
+        except Exception:
+            pass
+    else:
+        _configure_eevee_fast(scene, samples=8, disable_shadows=False)
+        if mode == "CLAY":
+            view_layer.material_override = get_clay_material()
+        else:
+            view_layer.material_override = None
         try:
             scene.view_settings.view_transform = "AgX"
         except Exception:
@@ -2084,7 +2127,18 @@ def apply_render_mode(context, mode: str, depth_near=1.0, depth_far=25.0):
             if area.type == "VIEW_3D":
                 for space in area.spaces:
                     if space.type == "VIEW_3D":
-                        space.shading.type = "RENDERED" if mode == "DEPTH" else "MATERIAL"
+                        if mode == "DEPTH":
+                            space.shading.type = "RENDERED"
+                        elif use_workbench:
+                            space.shading.type = "SOLID"
+                            try:
+                                space.shading.color_type = "SINGLE" if mode == "CLAY" else "MATERIAL"
+                                space.shading.show_shadows = True
+                                space.shading.show_cavity = True
+                            except Exception:
+                                pass
+                        else:
+                            space.shading.type = "MATERIAL"
                         space.region_3d.view_perspective = "CAMERA"
                         break
 
@@ -2107,7 +2161,7 @@ def configure_video_output(scene, output_path: str):
         scene.render.ffmpeg.format = "MPEG4"
         scene.render.ffmpeg.codec = "H264"
         scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
-        scene.render.ffmpeg.ffmpeg_preset = "GOOD"
+        scene.render.ffmpeg.ffmpeg_preset = "REALTIME"
     except Exception:
         pass
 
@@ -2162,7 +2216,7 @@ def build_scene_from_data(context, data: dict) -> str:
     # 5. Store V2V companion prompt & apply chosen render mode
     props_ui.v2v_prompt = str(data.get("v2v_prompt", ""))
     props_ui.last_scene_name = str(scene_cfg.get("name", "Previs Scene"))
-    apply_render_mode(context, props_ui.render_mode, props_ui.depth_near, props_ui.depth_far)
+    apply_render_mode(context, props_ui.render_mode, props_ui.depth_near, props_ui.depth_far, props_ui.render_speed)
 
     return (
         f"Berhasil build '{props_ui.last_scene_name}': "
@@ -2176,7 +2230,7 @@ def build_scene_from_data(context, data: dict) -> str:
 
 def _on_render_settings_update(self, context):
     apply_aspect_ratio(context.scene, self.aspect_ratio, self.resolution_preset)
-    apply_render_mode(context, self.render_mode, self.depth_near, self.depth_far)
+    apply_render_mode(context, self.render_mode, self.depth_near, self.depth_far, self.render_speed)
 
 
 class PrevisBuilderProperties(bpy.types.PropertyGroup):
@@ -2192,11 +2246,20 @@ class PrevisBuilderProperties(bpy.types.PropertyGroup):
     render_mode: bpy.props.EnumProperty(
         name="Mode V2V",
         items=[
-            ("SHADED", "Shaded (Warna)", "Warna & lighting bersih — cocok buat Artlist, Kling, Runway"),
+            ("SHADED", "Shaded (Warna)", "Warna & bentuk jelas — cocok buat Artlist, Kling, Runway"),
             ("CLAY", "Clay (Abu-abu)", "Bentuk polos tanpa warna — fokus ke komposisi & gerak"),
             ("DEPTH", "Depth Map", "Hitam-putih kedalaman (dekat=putih, jauh=hitam) — cocok buat ComfyUI/ControlNet"),
         ],
         default="SHADED",
+        update=_on_render_settings_update,
+    )
+    render_speed: bpy.props.EnumProperty(
+        name="Mesin Render",
+        items=[
+            ("WORKBENCH", "Ultra Ringan (MacBook)", "Workbench — 20x lebih cepat, selesai hitungan detik!"),
+            ("EEVEE_FAST", "EEVEE Ringan (8 Sample)", "Ada lampu & bayangan lembut, lebih lambat dari Workbench"),
+        ],
+        default="WORKBENCH",
         update=_on_render_settings_update,
     )
     depth_near: bpy.props.FloatProperty(
@@ -2227,10 +2290,11 @@ class PrevisBuilderProperties(bpy.types.PropertyGroup):
     resolution_preset: bpy.props.EnumProperty(
         name="Resolusi",
         items=[
-            ("720P", "Fast 720p", "Cepat dirender, sangat cukup untuk AI V2V"),
-            ("1080P", "Full HD 1080p", "Lebih tajam, render sedikit lebih lama"),
+            ("540P", "Ringan 540p (Cepat)", "Sangat ringan di MacBook, sudah cukup tajam buat AI V2V"),
+            ("720P", "HD 720p", "Standar 720p"),
+            ("1080P", "Full HD 1080p", "Paling tajam, lebih berat"),
         ],
-        default="720P",
+        default="540P",
         update=_on_render_settings_update,
     )
     output_dir: bpy.props.StringProperty(
@@ -2344,8 +2408,8 @@ class PREVIS_OT_copy_v2v_prompt(bpy.types.Operator):
 
 class PREVIS_OT_render_video(bpy.types.Operator):
     bl_idname = "previs.render_video"
-    bl_label = "Render Video MP4 (Untuk AI V2V)"
-    bl_description = "Render animasi kamera sebagai file MP4 siap pakai untuk AI Video-to-Video"
+    bl_label = "Render Video MP4 (Cepat)"
+    bl_description = "Render animasi kamera sebagai file MP4 (membuka jendela progress, tekan Esc kapan saja untuk batal)"
 
     def execute(self, context):
         scene = context.scene
@@ -2360,11 +2424,15 @@ class PREVIS_OT_render_video(bpy.types.Operator):
         out_file = os.path.join(out_dir, f"{safe_name}_{mode_tag}.mp4")
 
         apply_aspect_ratio(scene, props.aspect_ratio, props.resolution_preset)
-        apply_render_mode(context, props.render_mode, props.depth_near, props.depth_far)
+        apply_render_mode(context, props.render_mode, props.depth_near, props.depth_far, props.render_speed)
         configure_video_output(scene, out_file)
 
-        bpy.ops.render.render(animation=True)
-        self.report({"INFO"}, f"Selesai render video ke: {out_file}")
+        # INVOKE_DEFAULT opens Blender's live progress window so macOS never freezes and Esc cancels cleanly
+        if bpy.app.background:
+            bpy.ops.render.render(animation=True)
+        else:
+            bpy.ops.render.render("INVOKE_DEFAULT", animation=True)
+        self.report({"INFO"}, f"Rendering dimulai -> hasil akan tersimpan di: {out_file}")
         return {"FINISHED"}
 
 
@@ -2386,7 +2454,7 @@ class PREVIS_OT_render_still(bpy.types.Operator):
         out_file = os.path.join(out_dir, f"{safe_name}_{props.render_mode.lower()}_f{scene.frame_current:03d}.png")
 
         apply_aspect_ratio(scene, props.aspect_ratio, props.resolution_preset)
-        apply_render_mode(context, props.render_mode, props.depth_near, props.depth_far)
+        apply_render_mode(context, props.render_mode, props.depth_near, props.depth_far, props.render_speed)
         if hasattr(scene.render.image_settings, "media_type"):
             try:
                 scene.render.image_settings.media_type = "IMAGE"
@@ -2395,8 +2463,11 @@ class PREVIS_OT_render_still(bpy.types.Operator):
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = out_file
 
-        bpy.ops.render.render(write_still=True)
-        self.report({"INFO"}, f"Frame disimpan ke: {out_file}")
+        if bpy.app.background:
+            bpy.ops.render.render(write_still=True)
+        else:
+            bpy.ops.render.render("INVOKE_DEFAULT", write_still=True)
+        self.report({"INFO"}, f"Frame akan disimpan ke: {out_file}")
         return {"FINISHED"}
 
 
@@ -2409,7 +2480,8 @@ class PREVIS_PT_main_panel(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.previs_builder
+        scene = context.scene
+        props = scene.previs_builder
 
         # Step 1: Gemini Prompt
         box1 = layout.box()
@@ -2436,6 +2508,7 @@ class PREVIS_PT_main_panel(bpy.types.Panel):
         # Step 3: V2V Render
         box3 = layout.box()
         box3.label(text="3. Export untuk AI Video-to-Video", icon="RENDER_ANIMATION")
+        box3.prop(props, "render_speed", text="Mesin")
         box3.prop(props, "render_mode", text="Mode")
         if props.render_mode == "DEPTH":
             row_d = box3.row(align=True)
@@ -2443,6 +2516,10 @@ class PREVIS_PT_main_panel(bpy.types.Panel):
             row_d.prop(props, "depth_far")
         box3.prop(props, "aspect_ratio")
         box3.prop(props, "resolution_preset")
+
+        row_fr = box3.row(align=True)
+        row_fr.prop(scene, "frame_start", text="Mulai")
+        row_fr.prop(scene, "frame_end", text="Akhir")
         box3.prop(props, "output_dir", text="Folder")
 
         row_r = box3.row()
