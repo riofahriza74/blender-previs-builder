@@ -1,0 +1,86 @@
+{
+  "scene": {
+    "name": "Adegan Kafe Malam",
+    "fps": 24,
+    "duration_sec": 6.0,
+    "aspect_ratio": "16:9",
+    "environment": {
+      "type": "indoor_room",
+      "width": 8.0,
+      "depth": 8.0,
+      "height": 3.2,
+      "lighting": "moody_night",
+      "floor_color": [0.22, 0.16, 0.12],
+      "wall_color": [0.28, 0.25, 0.22],
+      "openings": [
+        {"type": "door", "wall": "back", "offset": 0.0, "width": 1.0, "height": 2.1},
+        {"type": "window", "wall": "right", "offset": 0.5, "width": 2.2, "height": 1.4}
+      ]
+    }
+  },
+  "props": [
+    {
+      "id": "table_1",
+      "type": "table",
+      "position": [0.0, 0.5, 0.0],
+      "rotation_z": 0,
+      "scale": [1.4, 0.8, 0.75],
+      "color": [0.42, 0.25, 0.14]
+    },
+    {
+      "id": "chair_1",
+      "type": "chair",
+      "place_relative": {"target": "table_1", "relation": "in_front_of", "distance": 0.72},
+      "face_target": "table_1",
+      "color": [0.30, 0.18, 0.10]
+    },
+    {
+      "id": "chair_2",
+      "type": "chair",
+      "place_relative": {"target": "table_1", "relation": "behind", "distance": 0.72},
+      "face_target": "table_1",
+      "color": [0.30, 0.18, 0.10]
+    },
+    {"id": "laptop_1", "type": "laptop", "place_on": "table_1", "offset": [-0.22, 0.0], "rotation_z": 180},
+    {"id": "cup_1", "type": "cup", "place_on": "table_1", "offset": [0.35, 0.12]},
+    {"id": "lamp_1", "type": "lamp", "position": [-3.0, 3.0, 0.0]},
+    {"id": "plant_1", "type": "plant", "position": [3.0, 3.1, 0.0]}
+  ],
+  "characters": [
+    {
+      "id": "andi",
+      "name": "Andi",
+      "height": 1.75,
+      "shirt_color": [0.18, 0.42, 0.78],
+      "pants_color": [0.15, 0.18, 0.24],
+      "skin_color": [0.82, 0.65, 0.52],
+      "start_position": [0.0, -0.22, 0.0],
+      "face_target": "budi",
+      "actions": [
+        {"type": "sit", "start_sec": 0.0, "end_sec": 3.8, "target_prop": "chair_1"},
+        {"type": "wave", "start_sec": 3.8, "end_sec": 6.0, "seated": true, "face_target": "budi"}
+      ]
+    },
+    {
+      "id": "budi",
+      "name": "Budi",
+      "height": 1.78,
+      "shirt_color": [0.80, 0.22, 0.22],
+      "pants_color": [0.16, 0.16, 0.18],
+      "start_position": [0.0, 3.5, 0.0],
+      "actions": [
+        {"type": "walk", "start_sec": 0.0, "end_sec": 3.5, "to_position": [0.85, 1.35, 0.0]},
+        {"type": "wave", "start_sec": 3.5, "end_sec": 6.0, "face_target": "andi"}
+      ]
+    }
+  ],
+  "camera": {
+    "lens_mm": 35,
+    "preset": "over_the_shoulder",
+    "from_character": "andi",
+    "subject": "budi",
+    "movement": "dolly_in",
+    "handheld_shake": 0.03
+  },
+  "v2v_prompt": "Cinematic moody night cafe interior, warm tungsten lamps, shallow depth of field, 35mm anamorphic lens, realistic young men meeting at a wooden coffee table, steam rising from coffee mug, photorealistic 4k."
+}

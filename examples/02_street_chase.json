@@ -1,0 +1,62 @@
+{
+  "scene": {
+    "name": "Aksi Kejar-Kejaran Mobil Malam",
+    "fps": 24,
+    "duration_sec": 6.0,
+    "aspect_ratio": "16:9",
+    "environment": {
+      "type": "street",
+      "width": 16.0,
+      "depth": 70.0,
+      "lighting": "moody_night"
+    }
+  },
+  "props": [
+    {
+      "id": "hero_car",
+      "type": "sports_car",
+      "position": [-1.8, -18.0, 0.0],
+      "color": [0.85, 0.14, 0.14],
+      "motion": {
+        "start_sec": 0.0,
+        "end_sec": 6.0,
+        "waypoints": [[-1.8, -18.0, 0.0], [1.4, 2.0, 0.0], [-1.2, 24.0, 0.0]]
+      }
+    },
+    {
+      "id": "police_car",
+      "type": "suv",
+      "position": [-1.8, -26.5, 0.0],
+      "color": [0.12, 0.22, 0.55],
+      "motion": {
+        "start_sec": 0.0,
+        "end_sec": 6.0,
+        "waypoints": [[-1.8, -26.5, 0.0], [1.0, -6.5, 0.0], [-1.0, 16.0, 0.0]]
+      }
+    },
+    {"id": "barrier_1", "type": "barrier", "position": [-2.2, 1.5, 0.0], "rotation_z": 12},
+    {"id": "bench_1", "type": "bench", "position": [5.8, 3.0, 0.0], "rotation_z": 90}
+  ],
+  "characters": [
+    {
+      "id": "pedestrian",
+      "name": "Pejalan Kaki",
+      "height": 1.72,
+      "shirt_color": [0.90, 0.72, 0.18],
+      "pants_color": [0.15, 0.15, 0.20],
+      "start_position": [5.2, 1.0, 0.0],
+      "actions": [
+        {"type": "walk", "start_sec": 0.0, "end_sec": 2.5, "to_position": [5.2, 4.5, 0.0]},
+        {"type": "look_around", "start_sec": 2.5, "end_sec": 6.0, "face_target": "hero_car"}
+      ]
+    }
+  ],
+  "camera": {
+    "lens_mm": 28,
+    "preset": "chase_cam",
+    "subject": "hero_car",
+    "movement": "follow",
+    "handheld_shake": 0.08
+  },
+  "v2v_prompt": "High-octane cinematic night street car chase, red sports car weaving past barriers pursued by dark police SUV with flashing lights, wet asphalt reflections, neon city glow, dynamic tracking camera, Hollywood action movie look."
+}
